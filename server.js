@@ -3,25 +3,18 @@ const fs = require("fs");
 const path = require("path");
 
 const PORT = process.env.PORT || 3000;
-const CHECK_INTERVAL_MS = 60_000; // Minimum interval: once per minute
+const CHECK_INTERVAL_MS = 60_000; // One uptime check per site per minute
 const TIMEOUT_MS = 15_000;
+const MAX_SITES = 5;
 
-const state = {
-  running: false,
-  url: "",
-  checks: 0,
-  up: 0,
-  down: 0,
-  lastStatus: "Not started",
-  lastCheckedAt: null,
-  lastResponseMs: null,
-  logs: []
-};
+const sites = new Map();
 let timer = null;
+let running = false;
+const logs = [];
 
 function log(message) {
-  state.logs.unshift(`${new Date().toISOString()} ${message}`);
-  state.logs = state.logs.slice(0, 50);
+  logs.unshift(`${new Date().toISOString()} ${message}`);
+  logs.splice(50);
   console.log(message);
 }
 
@@ -29,8 +22,9 @@ function validPublicUrl(value) {
   try {
     const u = new URL(value);
     if (!["http:", "https:"].includes(u.protocol)) return false;
-    const h = u.hostname.toLowerCase();
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
     if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return false;
+    if (h === "::1" || h === "::" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:")) return false;
     if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return false;
     return true;
   } catch {
@@ -38,63 +32,80 @@ function validPublicUrl(value) {
   }
 }
 
-async function checkSite() {
-  if (!state.running) return;
+function snapshot() {
+  return {
+    running,
+    intervalSeconds: CHECK_INTERVAL_MS / 1000,
+    sites: [...sites.values()],
+    logs
+  };
+}
+
+async function checkSite(site) {
   const started = Date.now();
   try {
-    const response = await fetch(state.url, {
+    const response = await fetch(site.url, {
       method: "GET",
       redirect: "follow",
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: { "user-agent": "Personal-Uptime-Monitor/1.0" }
     });
     const elapsed = Date.now() - started;
-    state.checks++;
-    state.lastResponseMs = elapsed;
-    state.lastCheckedAt = new Date().toISOString();
+    site.checks++;
+    site.lastCheckedAt = new Date().toISOString();
+    site.lastResponseMs = elapsed;
+    site.httpStatus = response.status;
     if (response.ok) {
-      state.up++;
-      state.lastStatus = `UP — HTTP ${response.status}`;
-      log(`UP ${response.status} — ${elapsed} ms`);
+      site.up++;
+      site.lastStatus = `UP — HTTP ${response.status}`;
+      log(`UP ${site.url} — HTTP ${response.status}, ${elapsed} ms`);
     } else {
-      state.down++;
-      state.lastStatus = `DOWN — HTTP ${response.status}`;
-      log(`DOWN HTTP ${response.status} — ${elapsed} ms`);
+      site.down++;
+      site.lastStatus = `DOWN — HTTP ${response.status}`;
+      log(`DOWN ${site.url} — HTTP ${response.status}, ${elapsed} ms`);
     }
-    // Do not download the full page body.
     if (response.body) await response.body.cancel().catch(() => {});
   } catch (error) {
-    state.checks++;
-    state.down++;
-    state.lastResponseMs = Date.now() - started;
-    state.lastCheckedAt = new Date().toISOString();
-    state.lastStatus = `DOWN — ${error.name === "TimeoutError" ? "timeout" : error.message}`;
-    log(state.lastStatus);
+    site.checks++;
+    site.down++;
+    site.lastCheckedAt = new Date().toISOString();
+    site.lastResponseMs = Date.now() - started;
+    site.httpStatus = null;
+    site.lastStatus = `DOWN — ${error.name === "TimeoutError" ? "timeout" : "request failed"}`;
+    log(`DOWN ${site.url} — ${site.lastStatus}`);
   }
 }
 
-function start(url) {
+async function checkAll() {
+  if (!running) return;
+  // At most five explicitly supplied sites are checked; no clicks or page interactions.
+  await Promise.all([...sites.values()].map(checkSite));
+}
+
+function start(urls) {
   stop();
-  state.url = url;
-  state.checks = 0;
-  state.up = 0;
-  state.down = 0;
-  state.lastStatus = "Checking…";
-  state.lastCheckedAt = null;
-  state.lastResponseMs = null;
-  state.running = true;
-  log(`Monitoring started: ${url}`);
-  checkSite();
-  timer = setInterval(checkSite, CHECK_INTERVAL_MS);
+  sites.clear();
+  for (const url of urls) {
+    sites.set(url, {
+      url, checks: 0, up: 0, down: 0,
+      lastStatus: "Waiting for first check",
+      lastCheckedAt: null, lastResponseMs: null, httpStatus: null
+    });
+  }
+  running = true;
+  log(`Monitoring started for ${sites.size} website(s); interval ${CHECK_INTERVAL_MS / 1000}s`);
+  checkAll();
+  timer = setInterval(checkAll, CHECK_INTERVAL_MS);
 }
 
 function stop() {
-  state.running = false;
+  running = false;
   if (timer) clearInterval(timer);
   timer = null;
 }
+
 function sendJson(res, status, data) {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(data));
 }
 
@@ -103,48 +114,56 @@ function readJson(req) {
     let body = "";
     req.on("data", chunk => {
       body += chunk;
-      if (body.length > 5000) req.destroy();
+      if (body.length > 10000) req.destroy();
     });
     req.on("end", () => {
       try { resolve(JSON.parse(body || "{}")); }
       catch { resolve({}); }
     });
+    req.on("error", () => resolve({}));
   });
 }
 
 http.createServer(async (req, res) => {
-  if (req.url === "/healthz") {
-    res.writeHead(200);
+  const pathname = new URL(req.url, "http://localhost").pathname;
+
+  if (req.method === "GET" && pathname === "/healthz") {
+    res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
     return res.end("ok");
   }
 
- 
-
-  if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
+  if (req.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end(fs.readFileSync(path.join(__dirname, "public", "index.html")));
   }
 
-  if (req.method === "GET" && req.url === "/api/status") {
-    return sendJson(res, 200, { ...state });
+  if (req.method === "GET" && pathname === "/api/status") {
+    return sendJson(res, 200, snapshot());
   }
 
-  if (req.method === "POST" && req.url === "/api/start") {
+  if (req.method === "POST" && pathname === "/api/start") {
     const body = await readJson(req);
-    if (!validPublicUrl(body.url)) {
-      return sendJson(res, 400, { error: "Enter a valid public website URL that you own or are authorized to monitor." });
+    const urls = Array.isArray(body.urls) ? body.urls : [];
+    const cleaned = [...new Set(urls.map(v => String(v).trim()).filter(Boolean))];
+
+    if (cleaned.length < 1 || cleaned.length > MAX_SITES) {
+      return sendJson(res, 400, { error: "Enter between 1 and 5 website URLs." });
     }
-    start(body.url);
-    return sendJson(res, 200, { ok: true });
+    const invalid = cleaned.find(url => !validPublicUrl(url));
+    if (invalid) {
+      return sendJson(res, 400, { error: `Invalid or non-public URL: ${invalid}` });
+    }
+    start(cleaned);
+    return sendJson(res, 200, { ok: true, state: snapshot() });
   }
 
-  if (req.method === "POST" && req.url === "/api/stop") {
+  if (req.method === "POST" && pathname === "/api/stop") {
     stop();
-    state.lastStatus = "Monitoring stopped";
+    for (const site of sites.values()) site.lastStatus = "Monitoring stopped";
     log("Monitoring stopped");
-    return sendJson(res, 200, { ok: true });
+    return sendJson(res, 200, { ok: true, state: snapshot() });
   }
 
-  res.writeHead(404);
+  res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
   res.end("Not found");
 }).listen(PORT, () => log(`Uptime monitor listening on port ${PORT}`));

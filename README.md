@@ -1,20 +1,13 @@
-# Website Uptime Monitor
+# Multi-Website Uptime Monitor
 
-A password-protected Render web service that checks one public website you own or are authorized to monitor, once every 60 seconds.
+A small Node.js dashboard that checks up to five public websites you own or are authorized to monitor.
 
-## Deploy with Render
+- Checks each supplied URL once every 60 seconds.
+- Reports HTTP status, response time, successful checks, and failed checks.
+- Does not click links, simulate visitors, or generate ad/affiliate traffic.
+- Includes `/healthz` for Render health checks.
+- Dashboard is unauthenticated; anyone with the public URL can start or stop monitoring. Do not use it for private URLs.
 
-1. Create a new GitHub repository.
-2. Upload the contents of this project, keeping `public/index.html` inside the `public` folder.
-3. In Render, choose **New → Blueprint** and connect the repository containing `render.yaml`.
-4. Review and apply the Blueprint.
-5. In Render, open the service's **Environment** page and copy the generated `ADMIN_PASSWORD`.
-6. Open the service URL. When prompted by browser authentication, use username `admin` and the generated password.
-7. Enter your website URL and click **Start monitoring**.
+## Deploy on Render
 
-## Notes
-
-- Node.js 18 or newer is required.
-- The monitor performs one HTTP check per minute and does not simulate browser clicks or ad interactions.
-- The included Render configuration uses the Starter plan so the service can remain running. Render plan prices and availability may change.
-- Only monitor websites you own or have permission to monitor.
+The repository includes `render.yaml`. Commit `server.js` and `public/index.html` to your GitHub repository. Render should auto-deploy after the commit.
