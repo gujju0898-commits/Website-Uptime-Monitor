@@ -25,7 +25,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 </head>
 <body>
 <h1>Multi-Website Uptime Monitor</h1>
-<p class="muted">Monitor up to five websites you own or are authorized to monitor. Each URL is checked once every 60 seconds. This tool checks availability only; it does not click links or generate visits.</p>
+<p class="muted">Monitor up to five websites you own or are authorized to monitor. Each input box is an independent monitor, even when multiple boxes contain the same URL. Every entry is checked once every 60 seconds. This tool checks availability only; it does not click links or generate visits.</p>
 
 <div class="card">
   <b>Website URLs (1–5)</b>
@@ -87,7 +87,7 @@ function renderSites(sites) {
     const badgeClass = site.lastStatus.startsWith("UP") ? "up" :
       site.lastStatus.startsWith("DOWN") ? "down" : "";
     return `<div class="site">
-      <div class="site-head"><strong>${escapeHtml(site.url)}</strong><span class="badge ${badgeClass}">${escapeHtml(site.lastStatus)}</span></div>
+      <div class="site-head"><strong>Monitor #${site.slot}: ${escapeHtml(site.url)}</strong><span class="badge ${badgeClass}">${escapeHtml(site.lastStatus)}</span></div>
       <div class="metrics">
         <span>Checks: <b>${site.checks}</b></span>
         <span>Successful: <b>${site.up}</b></span>

@@ -85,13 +85,16 @@ async function checkAll() {
 function start(urls) {
   stop();
   sites.clear();
-  for (const url of urls) {
-    sites.set(url, {
-      url, checks: 0, up: 0, down: 0,
+  urls.forEach((url, index) => {
+    // Use a unique slot ID rather than the URL as the key so duplicate URLs
+    // are monitored as independent entries with their own counters.
+    const id = `slot-${index + 1}`;
+    sites.set(id, {
+      id, slot: index + 1, url, checks: 0, up: 0, down: 0,
       lastStatus: "Waiting for first check",
       lastCheckedAt: null, lastResponseMs: null, httpStatus: null
     });
-  }
+  });
   running = true;
   log(`Monitoring started for ${sites.size} website(s); interval ${CHECK_INTERVAL_MS / 1000}s`);
   checkAll();
@@ -144,7 +147,8 @@ http.createServer(async (req, res) => {
   if (req.method === "POST" && pathname === "/api/start") {
     const body = await readJson(req);
     const urls = Array.isArray(body.urls) ? body.urls : [];
-    const cleaned = [...new Set(urls.map(v => String(v).trim()).filter(Boolean))];
+    // Keep duplicate URLs: each input box represents an independent monitor.
+    const cleaned = urls.map(v => String(v).trim()).filter(Boolean);
 
     if (cleaned.length < 1 || cleaned.length > MAX_SITES) {
       return sendJson(res, 400, { error: "Enter between 1 and 5 website URLs." });
