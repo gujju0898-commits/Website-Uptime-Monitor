@@ -3,7 +3,6 @@ const fs = require("fs");
 const path = require("path");
 
 const PORT = process.env.PORT || 3000;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
 const CHECK_INTERVAL_MS = 60_000; // Minimum interval: once per minute
 const TIMEOUT_MS = 15_000;
 
@@ -94,16 +93,6 @@ function stop() {
   if (timer) clearInterval(timer);
   timer = null;
 }
-
-function authorized(req) {
-  if (!ADMIN_PASSWORD) return false;
-  const header = req.headers.authorization || "";
-  if (!header.startsWith("Basic ")) return false;
-  const decoded = Buffer.from(header.slice(6), "base64").toString();
-  const separator = decoded.indexOf(":");
-  return separator >= 0 && decoded.slice(separator + 1) === ADMIN_PASSWORD;
-}
-
 function sendJson(res, status, data) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(data));
@@ -129,15 +118,7 @@ http.createServer(async (req, res) => {
     return res.end("ok");
   }
 
-  if (!ADMIN_PASSWORD) {
-    res.writeHead(503);
-    return res.end("Set ADMIN_PASSWORD in Render environment variables.");
-  }
-
-  if (!authorized(req)) {
-    res.writeHead(401, { "www-authenticate": 'Basic realm="Uptime Monitor"' });
-    return res.end("Authentication required");
-  }
+ 
 
   if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
