@@ -1,7 +1,7 @@
 {
   "name": "multi-website-uptime-monitor",
   "version": "1.1.0",
-  "description": "Monitor up to five public websites for uptime",
+  "description": "Monitor up to 50 public websites for uptime",
   "main": "server.js",
   "scripts": { "start": "node server.js" },
   "engines": { "node": ">=18" }

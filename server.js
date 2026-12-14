@@ -65,9 +65,10 @@ async function loadSavedSites() {
   sites.clear();
   for (const item of entries.slice(0, MAX_SITES)) {
     const url = typeof item === 'string' ? item : item.url;
+    const name = typeof item === 'string' ? '' : (item.name || '');
     if (!validPublicUrl(url)) continue;
     const id = typeof item === 'string' ? crypto.randomUUID() : (item.id || crypto.randomUUID());
-    sites.set(id, makeSite(id, url));
+    sites.set(id, makeSite(id, url, name));
   }
   log(`Loaded ${sites.size} saved monitor(s) from GitHub.`);
 }
@@ -76,7 +77,7 @@ function makeSite(id, url) {
 }
 async function persistSites() {
   if (!githubConfigured()) throw new Error('GitHub storage is not configured.');
-  const content = Buffer.from(JSON.stringify({ urls: [...sites.values()].map(s => ({ id: s.id, url: s.url })) }, null, 2)).toString('base64');
+  const content = Buffer.from(JSON.stringify({ urls: [...sites.values()].map(s => ({ id: s.id, name: s.name, url: s.url })) }, null, 2)).toString('base64');
   const body = { message: 'Update saved uptime monitor URLs', content, ...(githubSha ? { sha: githubSha } : {}) };
   const result = await githubRequest('PUT', body);
   githubSha = result.content && result.content.sha ? result.content.sha : githubSha;
@@ -135,13 +136,16 @@ http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/status') return sendJson(res, 200, snapshot());
     if (req.method === 'POST' && pathname === '/api/sites') {
       const body = await readJson(req);
-      const urls = Array.isArray(body.urls) ? body.urls : [body.url];
-      const cleaned = urls.map(v => String(v || '').trim()).filter(Boolean);
+      const entries = Array.isArray(body.urls) ? body.urls : [{ url: body.url, name: body.name }];
+      const cleaned = entries.map(item => typeof item === 'string'
+        ? { url: item.trim(), name: '' }
+        : { url: String(item.url || '').trim(), name: String(item.name || '').trim().slice(0, 80) }
+      ).filter(item => item.url);
       if (!cleaned.length) return sendJson(res, 400, { error: 'Enter at least one website URL.' });
       if (sites.size + cleaned.length > MAX_SITES) return sendJson(res, 400, { error: `Maximum ${MAX_SITES} saved entries allowed.` });
-      const invalid = cleaned.find(url => !validPublicUrl(url));
-      if (invalid) return sendJson(res, 400, { error: `Invalid or non-public URL: ${invalid}` });
-      for (const url of cleaned) { const id = crypto.randomUUID(); sites.set(id, makeSite(id, url)); }
+      const invalid = cleaned.find(item => !validPublicUrl(item.url));
+      if (invalid) return sendJson(res, 400, { error: `Invalid or non-public URL: ${invalid.url}` });
+      for (const item of cleaned) { const id = crypto.randomUUID(); sites.set(id, makeSite(id, item.url, item.name)); }
       await queueSave();
       log(`Saved ${cleaned.length} new monitor entry/entries to GitHub.`);
       return sendJson(res, 200, { ok: true, state: snapshot() });
