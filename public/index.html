@@ -1,120 +1,31 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Multi-Website Uptime Monitor</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Website Uptime Monitor</title>
 <style>
-:root{font-family:system-ui,sans-serif;color-scheme:light dark}
-body{max-width:900px;margin:36px auto;padding:0 18px}
-h1{font-size:27px}.muted,small{opacity:.75}
-.card{border:1px solid #8886;border-radius:12px;padding:18px;margin:16px 0}
-.url-list{display:grid;gap:9px}
-input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #8888;border-radius:7px;font-size:15px}
-button{padding:10px 18px;border:0;border-radius:7px;color:white;font-weight:600;cursor:pointer;margin:12px 8px 0 0}
-button:disabled{opacity:.45;cursor:not-allowed}
-#start{background:#16833b}#stop{background:#b42318}
-.site{border:1px solid #8885;border-radius:9px;padding:13px;margin:10px 0;overflow-wrap:anywhere}
-.site-head{display:flex;justify-content:space-between;gap:12px;align-items:center}
-.badge{font-size:12px;font-weight:700;padding:4px 8px;border-radius:20px;background:#8884}
-.badge.up{background:#16833b;color:white}.badge.down{background:#b42318;color:white}
-.metrics{display:flex;gap:18px;flex-wrap:wrap;margin-top:9px}
-#logs{white-space:pre-wrap;max-height:220px;overflow:auto;font:12px ui-monospace,monospace}
-.note{font-size:13px}
+:root{font-family:system-ui,sans-serif;color-scheme:light dark}body{max-width:900px;margin:32px auto;padding:0 16px}h1{font-size:26px}.muted{opacity:.7;font-size:13px}.entry{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:12px;border:1px solid #8886;border-radius:9px;margin:10px 0;overflow-wrap:anywhere}.entry small{display:block;opacity:.7;margin-top:4px}.entry button,button{padding:9px 14px;border:0;border-radius:6px;cursor:pointer}.danger{background:#b42318;color:white}.primary{background:#16803c;color:white}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.form{display:flex;gap:8px;margin:18px 0}.form input{flex:1;min-width:0;padding:11px;border:1px solid #8888;border-radius:6px}#logs{white-space:pre-wrap;font:12px ui-monospace,monospace;max-height:180px;overflow:auto;padding:12px;background:#8882;border-radius:8px}.badge{font-size:12px}.empty{opacity:.65;padding:18px;border:1px dashed #8888;border-radius:8px}@media(max-width:600px){.entry{grid-template-columns:1fr 1fr}.entry>div:first-child{grid-column:1/-1}.form{flex-direction:column}}
 </style>
 </head>
 <body>
-<h1>Multi-Website Uptime Monitor</h1>
-<p class="muted">Monitor up to five websites you own or are authorized to monitor. Each input box is an independent monitor, even when multiple boxes contain the same URL. Every entry is checked once every 60 seconds. This tool checks availability only; it does not click links or generate visits.</p>
-
-<div class="card">
-  <b>Website URLs (1–5)</b>
-  <p class="note muted">Enter one URL per box. Example: https://example.com</p>
-  <div class="url-list" id="urlList">
-    <input type="url" placeholder="https://yourwebsite1.com" aria-label="Website URL 1">
-    <input type="url" placeholder="https://yourwebsite2.com" aria-label="Website URL 2">
-    <input type="url" placeholder="https://yourwebsite3.com" aria-label="Website URL 3">
-    <input type="url" placeholder="https://yourwebsite4.com" aria-label="Website URL 4">
-    <input type="url" placeholder="https://yourwebsite5.com" aria-label="Website URL 5">
-  </div>
-  <button id="start">Start monitoring</button>
-  <button id="stop" disabled>Stop all</button>
-  <p id="overall" class="muted">Not started</p>
-</div>
-
-<div class="card">
-  <b>Website status</b>
-  <div id="sites"><p class="muted">Add URLs and start monitoring to see results.</p></div>
-</div>
-
-<div class="card"><b>Recent activity</b><p id="logs">No checks yet.</p></div>
-
+<h1>Website Uptime Monitor</h1>
+<p class="muted">Checks saved public website URLs for availability. Duplicate URLs can be saved as separate independent monitors. Maximum 5 entries.</p>
+<form class="form" id="addForm"><input id="urlInput" type="url" placeholder="https://example.com" required><button class="primary" type="submit">Save URL</button></form>
+<div class="toolbar"><button class="primary" id="startAll">Start All</button><button class="danger" id="stopAll">Stop All</button><span class="badge" id="overall">Loading saved URLs…</span></div>
+<h2>Saved websites</h2><div id="sites"><div class="empty">Loading…</div></div>
+<h2>Activity log</h2><div id="logs">No activity yet.</div>
 <script>
-const el = id => document.getElementById(id);
-async function request(path, body) {
-  const response = await fetch(path, {
-    method: body ? "POST" : "GET",
-    headers: body ? {"content-type":"application/json"} : {},
-    body: body ? JSON.stringify(body) : undefined
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
-  return data;
-}
-
-el("start").onclick = async () => {
-  const urls = [...el("urlList").querySelectorAll("input")]
-    .map(input => input.value.trim()).filter(Boolean);
-  try {
-    if (!urls.length) throw new Error("Enter at least one website URL.");
-    await request("/api/start", {urls});
-    await refresh();
-  } catch (error) { alert(error.message); }
-};
-
-el("stop").onclick = async () => {
-  try { await request("/api/stop", {}); await refresh(); }
-  catch (error) { alert(error.message); }
-};
-
-function renderSites(sites) {
-  if (!sites.length) {
-    el("sites").innerHTML = '<p class="muted">Add URLs and start monitoring to see results.</p>';
-    return;
-  }
-  el("sites").innerHTML = sites.map(site => {
-    const isUp = site.lastStatus.startsWith("UP");
-    const badgeClass = site.lastStatus.startsWith("UP") ? "up" :
-      site.lastStatus.startsWith("DOWN") ? "down" : "";
-    return `<div class="site">
-      <div class="site-head"><strong>Monitor #${site.slot}: ${escapeHtml(site.url)}</strong><span class="badge ${badgeClass}">${escapeHtml(site.lastStatus)}</span></div>
-      <div class="metrics">
-        <span>Checks: <b>${site.checks}</b></span>
-        <span>Successful: <b>${site.up}</b></span>
-        <span>Failed: <b>${site.down}</b></span>
-        <span>Response: <b>${site.lastResponseMs == null ? "—" : site.lastResponseMs + " ms"}</b></span>
-      </div>
-      <small>Last checked: ${escapeHtml(site.lastCheckedAt || "—")}</small>
-    </div>`;
-  }).join("");
-}
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-}
-async function refresh() {
-  try {
-    const state = await request("/api/status");
-    el("overall").textContent = state.running
-      ? `Monitoring ${state.sites.length} website(s) — checks every ${state.intervalSeconds} seconds`
-      : "Monitoring stopped";
-    el("start").disabled = state.running;
-    el("stop").disabled = !state.running;
-    renderSites(state.sites);
-    el("logs").textContent = state.logs.length ? state.logs.join("\n") : "No checks yet.";
-  } catch (_) {}
-}
-setInterval(refresh, 3000);
-refresh();
+const $=id=>document.getElementById(id);
+async function api(url,options={}){const r=await fetch(url,{...options,headers:{'content-type':'application/json',...(options.headers||{})}});const j=await r.json();if(!r.ok)throw new Error(j.error||'Request failed');return j;}
+async function addUrl(e){e.preventDefault();try{await api('/api/sites',{method:'POST',body:JSON.stringify({url:$('urlInput').value.trim()})});$('urlInput').value='';await refresh();}catch(err){alert(err.message);}}
+async function deleteUrl(id){if(!confirm('Delete this saved URL?'))return;try{await api('/api/sites/'+encodeURIComponent(id),{method:'DELETE'});await refresh();}catch(err){alert(err.message);}}
+async function refresh(){try{const s=await api('/api/status');$('overall').textContent=s.running?'Monitoring is running':'Monitoring is stopped';$('sites').innerHTML='';if(!s.sites.length){$('sites').innerHTML='<div class="empty">No saved websites yet. Add a URL above.</div>';}
+for(const site of s.sites){const row=document.createElement('div');row.className='entry';const info=document.createElement('div');const title=document.createElement('strong');title.textContent=site.url;const details=document.createElement('small');details.textContent=`${site.lastStatus} · Checks: ${site.checks} · UP: ${site.up} · DOWN: ${site.down}${site.lastResponseMs===null?'':` · ${site.lastResponseMs} ms`}`;info.append(title,details);const badge=document.createElement('span');badge.className='badge';badge.textContent=site.lastCheckedAt?new Date(site.lastCheckedAt).toLocaleString():'Not checked yet';const del=document.createElement('button');del.className='danger';del.textContent='Delete';del.onclick=()=>deleteUrl(site.id);row.append(info,badge,del);$('sites').append(row);}
+$('startAll').disabled=s.running||!s.sites.length;$('stopAll').disabled=!s.running;$('logs').textContent=(s.logs||[]).join('\n')||'No activity yet.';
+}catch(err){$('overall').textContent='Could not load status: '+err.message;}}
+$('addForm').addEventListener('submit',addUrl);
+$('startAll').onclick=async()=>{try{await api('/api/start',{method:'POST'});await refresh();}catch(e){alert(e.message);}};
+$('stopAll').onclick=async()=>{try{await api('/api/stop',{method:'POST'});await refresh();}catch(e){alert(e.message);}};
+setInterval(refresh,3000);refresh();
 </script>
-</body>
-</html>
+</body></html>
