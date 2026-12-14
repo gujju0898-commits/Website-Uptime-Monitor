@@ -72,8 +72,8 @@ async function loadSavedSites() {
   }
   log(`Loaded ${sites.size} saved monitor(s) from GitHub.`);
 }
-function makeSite(id, url) {
-  return { id, url, checks: 0, up: 0, down: 0, lastStatus: 'Saved — not running', lastCheckedAt: null, lastResponseMs: null, httpStatus: null };
+function makeSite(id, url, name = '') {
+  return { id, name, url, checks: 0, up: 0, down: 0, lastStatus: 'Saved — not running', lastCheckedAt: null, lastResponseMs: null, httpStatus: null };
 }
 async function persistSites() {
   if (!githubConfigured()) throw new Error('GitHub storage is not configured.');
@@ -148,6 +148,16 @@ http.createServer(async (req, res) => {
       for (const item of cleaned) { const id = crypto.randomUUID(); sites.set(id, makeSite(id, item.url, item.name)); }
       await queueSave();
       log(`Saved ${cleaned.length} new monitor entry/entries to GitHub.`);
+      return sendJson(res, 200, { ok: true, state: snapshot() });
+    }
+    if (req.method === 'PATCH' && pathname.startsWith('/api/sites/')) {
+      const id = decodeURIComponent(pathname.slice('/api/sites/'.length));
+      const site = sites.get(id);
+      if (!site) return sendJson(res, 404, { error: 'Saved URL not found.' });
+      const body = await readJson(req);
+      site.name = String(body.name || '').trim().slice(0, 80);
+      await queueSave();
+      log(`Updated name for ${site.url}.`);
       return sendJson(res, 200, { ok: true, state: snapshot() });
     }
     if (req.method === 'DELETE' && pathname.startsWith('/api/sites/')) {
