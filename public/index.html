@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Website Uptime Monitor</title>
+<style>
+:root{font-family:system-ui,sans-serif;color-scheme:light dark}
+body{max-width:680px;margin:40px auto;padding:0 18px}
+h1{font-size:26px}.card{border:1px solid #8886;border-radius:12px;padding:18px;margin:16px 0}
+input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #8888;border-radius:7px;font-size:15px}
+button{padding:10px 20px;border:0;border-radius:7px;color:white;font-weight:600;cursor:pointer;margin:12px 8px 0 0}
+#start{background:#16833b}#stop{background:#b42318}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+.stat{padding:12px;border-radius:8px;background:#8882}.number{font-size:26px;font-weight:700}
+small,.muted{opacity:.75}#logs{white-space:pre-wrap;max-height:220px;overflow:auto;font:12px ui-monospace,monospace}
+</style>
+</head>
+<body>
+<h1>Website Uptime Monitor</h1>
+<p class="muted">Checks one website you own or are authorized to monitor, once every 60 seconds.</p>
+<div class="card">
+  <label for="url">Website URL</label>
+  <input id="url" type="url" placeholder="https://yourwebsite.com">
+  <button id="start">Start monitoring</button>
+  <button id="stop" disabled>Stop</button>
+  <p id="status">Not started</p>
+  <small id="checked">Last checked: —</small>
+  <div class="stats">
+    <div class="stat"><div class="number" id="checks">0</div><small>Total checks</small></div>
+    <div class="stat"><div class="number" id="up">0</div><small>Successful</small></div>
+    <div class="stat"><div class="number" id="down">0</div><small>Failed</small></div>
+  </div>
+  <p id="response">Response time: —</p>
+</div>
+<div class="card"><b>Recent activity</b><p id="logs">No checks yet.</p></div>
+<script>
+const el = id => document.getElementById(id);
+async function request(path, body) {
+  const response = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: body ? {"content-type":"application/json"} : {},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  return data;
+}
+el("start").onclick = async () => {
+  try { await request("/api/start", {url:el("url").value.trim()}); await refresh(); }
+  catch(e) { alert(e.message); }
+};
+el("stop").onclick = async () => {
+  try { await request("/api/stop", {}); await refresh(); }
+  catch(e) { alert(e.message); }
+};
+async function refresh() {
+  try {
+    const s = await request("/api/status");
+    el("status").textContent = s.lastStatus;
+    el("checks").textContent = s.checks;
+    el("up").textContent = s.up;
+    el("down").textContent = s.down;
+    el("checked").textContent = "Last checked: " + (s.lastCheckedAt || "—");
+    el("response").textContent = "Response time: " + (s.lastResponseMs == null ? "—" : s.lastResponseMs + " ms");
+    el("logs").textContent = s.logs.length ? s.logs.join("\\n") : "No checks yet.";
+    el("start").disabled = s.running;
+    el("stop").disabled = !s.running;
+    if (s.url && !el("url").value) el("url").value = s.url;
+  } catch (_) {}
+}
+setInterval(refresh, 3000);
+refresh();
+</script>
+</body>
+</html>
